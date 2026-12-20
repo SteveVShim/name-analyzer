@@ -26,7 +26,7 @@
     <div class="candbar" show="{{ stage === 'input' && !hideKeyboard && mode === 'cn' && pyBuf }}">
       <text class="pybuf">{{ pyBuf }}</text>
       <scroll class="cand-scroll" scroll-x="{{ true }}">
-        <div class="cand-row">
+        <div class="cand-row" style="width: {{ candWidth }}px;">
           <text class="cand" for="{{ candList }}" onclick="pickCand($idx)">{{ $item }}</text>
         </div>
       </scroll>
@@ -118,6 +118,7 @@ export default {
     mode: 'cn',
     pyBuf: '',
     candList: [],
+    candWidth: 0,
     hideKeyboard: false,
     stage: 'input',        // input | running | result | about
     progress: 0,
@@ -176,14 +177,14 @@ export default {
   onClear() {
     this.name = ''
     this.pyBuf = ''
-    this.candList = []
+    this._clearCand()
     if (this._loader) this._loader.release()
   },
 
   toggleMode() {
     this.mode = this.mode === 'cn' ? 'en' : 'cn'
     this.pyBuf = ''
-    this.candList = []
+    this._clearCand()
     if (this._loader) this._loader.release()
   },
 
@@ -191,9 +192,14 @@ export default {
     this.hideKeyboard = !this.hideKeyboard
   },
 
+  _clearCand() {
+    this.candList = []
+    this.candWidth = 0
+  },
+
   refreshCandidates() {
     const buf = this.pyBuf
-    if (!buf) { this.candList = []; return }
+    if (!buf) { this._clearCand(); return }
     if (!this._loader) return
     this._loader.search(buf, 'cn', (data) => {
       if (buf !== this.pyBuf) return
@@ -209,10 +215,12 @@ export default {
         }
       }
       const chars = (data && data.chars) || []
-      for (let j = 0; j < chars.length && list.length < 16; j++) {
+      // 单字候选可横滑查看，放宽上限让 GBK/生僻字可达（原本 16 条会截掉「怡」「垚」）
+      for (let j = 0; j < chars.length && list.length < 100; j++) {
         if (chars[j] && list.indexOf(chars[j]) === -1) list.push(chars[j])
       }
       this.candList = list
+      this.candWidth = list.length * 50 + 16
     })
   },
 
@@ -222,7 +230,7 @@ export default {
     if (this.name.length + s.length > 16) return
     this.name = this.name + s
     this.pyBuf = ''
-    this.candList = []
+    this._clearCand()
   },
 
   // ---------- 分析流程 ----------
@@ -287,7 +295,7 @@ export default {
     this.rows = []
     this.banner = ''
     this.pyBuf = ''
-    this.candList = []
+    this._clearCand()
     this.hideKeyboard = false
   },
 
@@ -303,7 +311,7 @@ export default {
     this.stage = 'input'
     this.hideKeyboard = false
     this.pyBuf = ''
-    this.candList = []
+    this._clearCand()
   },
 
   // ---------- 提示 / 震动 ----------

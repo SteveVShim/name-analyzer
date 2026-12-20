@@ -2,7 +2,7 @@
 
 生成 src/common/scripts/pyinitial.js：
   GROUPS[i] = 所有首字母为 chr(97+i) 的汉字拼接成的字符串
-覆盖 GB2312 全部 6763 个汉字，404 个音节，零外部依赖。
+覆盖 CJK 基本区全部汉字（由 cn.txt 决定，可由 extend_dictionary.py 扩充），零外部依赖。
 """
 import json
 import os
@@ -29,7 +29,7 @@ SURNAME_FIX = {
 
 lines = []
 lines.append('// 由 tools/gen_pyinitial.py 从 cn.txt 生成，请勿手改')
-lines.append('// 覆盖 GB2312 全部 6763 汉字；GROUPS[i] = 首字母 chr(97+i) 的汉字串')
+lines.append('// 覆盖 CJK 基本区 %d 汉字；GROUPS[i] = 首字母 chr(97+i) 的汉字串' % sum(len(s) for s in groups))
 lines.append('const FIXED = {')
 lines.append('  ' + ', '.join("'%s':'%s'" % (k, v) for k, v in SURNAME_FIX.items()))
 lines.append('}')

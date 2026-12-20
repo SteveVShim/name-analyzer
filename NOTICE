@@ -38,6 +38,16 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 --------------------------------------------------------------------------------
 
+--------------------------------------------------------------------------------
+Pinyin data used to extend src/common/pinyin/dictionary/cn.txt (v1.1.0):
+  pypinyin      https://github.com/mozillazg/python-pinyin   MIT License
+  pinyin-data   https://github.com/mozillazg/pinyin-data      MIT License
+
+Both projects are distributed under the MIT License. The extended cn.txt and
+the regenerated src/common/scripts/pyinitial.js are derivative data of the
+above pinyin dictionaries.
+--------------------------------------------------------------------------------
+
 Icon note: src/common/images/icon.png is derived from a third-party
 "face with tears of joy" emoji image. The emoji design is not covered by this
 project's MIT license and remains the property of its original author/platform.

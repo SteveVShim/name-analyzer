@@ -1,6 +1,6 @@
 {
   "name": "name-analyzer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "姓名分析器 - REDMI Watch 5 Vela quickapp",
   "private": true,
   "devDependencies": {
