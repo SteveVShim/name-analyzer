@@ -62,7 +62,7 @@ python tools/gen_pyinitial.py       # 重新生成汉字→首字母映射
 | 扎啤指数 | 指数饱和 | `100 * (1 - e^(-S/60))` |
 | 神人指数 | 位异或混合 | `((S ^ (max*17)) * 13 + n*29) % 101` |
 
-4. **彩蛋后门**：缩写为 `wjx` 或 `hyj` 时**完全跳过上述五个函数**，五项直接全部 `100`，并弹出提示「口区，唐死我了」。中文名与直接输入缩写均可触发（`吴建鑫`→`wjx`、`胡彦杰`→`hyj`）。
+4. **彩蛋后门**：缩写为 `wjx` 或 `hyj` 时**完全跳过上述五个函数**，五项直接全部 `100`，并弹出提示「口区，唐死我了」。中文名与直接输入缩写均可触发（`王佳轩`→`wjx`、`何悠嘉`→`hyj`）。
 
 汉字首字母映射由 `tools/gen_pyinitial.py` 从拼音词库反推生成，覆盖 CJK 基本区 20886 汉字，另含 24 个常见多音姓氏读音修正（曾→z、查→z、单→s 等）。多音字存在多首字母歧义，取其在词库中出现的分组，属已知近似。
 
@@ -90,7 +90,7 @@ dist/                        已构建 rpk
 ```bash
 node --experimental-default-type=module --input-type=module -e "
 import { analyse } from './src/common/scripts/analyzer.js'
-for (const n of ['你好','吴建鑫','hyj','Wang Xiaoming']) {
+for (const n of ['你好','王佳轩','hyj','Wang Xiaoming']) {
   const r = analyse(n)
   console.log(n, r.abbr, r.scores, r.backdoor ? r.message : '')
 }
