@@ -1,0 +1,14 @@
+<script>
+/**
+ * 姓名分析器 — REDMI Watch 5 快应用
+ * 姓名 -> 首字母缩写 -> 五个不同函数算出五个指数
+ */
+export default {
+  onCreate() {
+    console.log('name-analyzer: app created')
+  },
+  onDestroy() {
+    console.log('name-analyzer: app destroyed')
+  }
+}
+</script>

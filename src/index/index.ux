@@ -1,0 +1,714 @@
+<template>
+  <div class="page">
+    <!-- 标题 + 右上角菜单 -->
+    <div class="header">
+      <div class="hd-side"></div>
+      <div class="hd-center">
+        <text class="title">姓名分析器</text>
+      </div>
+      <div class="hd-side hd-right">
+        <text class="menu-btn" show="{{ stage !== 'about' }}" onclick="openMenu">菜单</text>
+      </div>
+    </div>
+
+    <!-- 输入框 -->
+    <div class="inputcard" onclick="onShowInput" show="{{ stage !== 'about' }}">
+      <text class="name-text">{{ name || '点这里输入姓名' }}</text>
+      <text class="cursor">|</text>
+    </div>
+
+    <!-- 输入提示 / 拼音缓冲 -->
+    <div class="hint" show="{{ stage === 'input' && !pyBuf }}">
+      <text class="hint-text">{{ mode === 'cn' ? '拼音打字选字；切 EN 可直接打缩写' : 'EN 直接打字母缩写，如 wjx' }}</text>
+    </div>
+
+    <!-- 拼音候选条 -->
+    <div class="candbar" show="{{ stage === 'input' && !hideKeyboard && mode === 'cn' && pyBuf }}">
+      <text class="pybuf">{{ pyBuf }}</text>
+      <scroll class="cand-scroll" scroll-x="{{ true }}">
+        <div class="cand-row">
+          <text class="cand" for="{{ candList }}" onclick="pickCand($idx)">{{ $item }}</text>
+        </div>
+      </scroll>
+    </div>
+
+    <!-- 分析按钮 -->
+    <div class="btn" onclick="onAnalyse" show="{{ stage === 'input' }}">
+      <text class="btn-text">开 始 分 析</text>
+    </div>
+
+    <!-- 进度条（点击后底部弹出，5 秒跑完） -->
+    <div class="running" show="{{ stage === 'running' }}">
+      <text class="run-text">正在分析 {{ name }} ...</text>
+      <div class="pb-track">
+        <div class="pb-fill" style="width: {{ barWidth }}px;"></div>
+      </div>
+      <text class="pct">{{ progress }}%</text>
+    </div>
+
+    <!-- 结果：5 个指数 -->
+    <scroll class="stage" scroll-y="{{ true }}" show="{{ stage === 'result' }}">
+      <div class="score-row" for="{{ rows }}">
+        <text class="score-label">{{ $item.label }}</text>
+        <div class="score-track">
+          <div class="score-fill" style="width: {{ $item.width }}px; background-color: {{ $item.color }};"></div>
+        </div>
+        <text class="score-num" style="color: {{ $item.color }};">{{ $item.score }}</text>
+      </div>
+      <div class="banner" show="{{ banner }}">
+        <text class="banner-text">{{ banner }}</text>
+      </div>
+      <div class="btn btn-again" onclick="onShowInput">
+        <text class="btn-text">再 分 析 一 次</text>
+      </div>
+    </scroll>
+
+    <!-- 自绘键盘（横滑大按键） -->
+    <div class="kb" show="{{ stage === 'input' && !hideKeyboard }}">
+      <div class="kb-fnrow">
+        <text class="key key-mode" onclick="toggleMode">{{ mode === 'cn' ? '中' : 'EN' }}</text>
+        <text class="kb-hint">左右滑动</text>
+        <text class="key key-hide" onclick="toggleKeyboard">收</text>
+      </div>
+      <scroll class="kb-scroll" scroll-x="{{ true }}">
+        <div class="kb-inner">
+          <div class="kb-row">
+            <text class="key" for="{{ row1 }}" onclick="onKey1($idx)">{{ $item.toUpperCase() }}</text>
+          </div>
+          <div class="kb-row kb-row2">
+            <text class="key" for="{{ row2 }}" onclick="onKey2($idx)">{{ $item.toUpperCase() }}</text>
+          </div>
+          <div class="kb-row kb-row3">
+            <text class="key" for="{{ row3 }}" onclick="onKey3($idx)">{{ $item.toUpperCase() }}</text>
+          </div>
+        </div>
+      </scroll>
+      <div class="kb-botrow">
+        <text class="key key-space" onclick="onSpace">{{ mode === 'cn' ? '选首字' : '空格' }}</text>
+        <text class="key key-del" onclick="onDel">DEL</text>
+        <text class="key key-clear" onclick="onClear">清空</text>
+      </div>
+    </div>
+
+    <!-- 右上角菜单：开发者信息 -->
+    <div class="about" show="{{ stage === 'about' }}">
+      <text class="about-title">开发者信息</text>
+      <div class="about-card">
+        <text class="about-row">开发：SteveVShim</text>
+        <text class="about-row">测试：SteveVShim</text>
+      </div>
+      <div class="btn btn-again" onclick="closeMenu">
+        <text class="btn-text">返 回</text>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+import prompt from '@system.prompt'
+import vibrator from '@system.vibrator'
+import { analyse, LABELS } from '../common/scripts/analyzer.js'
+import { createDictionaryLoader } from '../common/pinyin/dictionaryLoader.js'
+
+const COLORS = ['#ff6384', '#ffbe5c', '#78e6a0', '#6eaaff', '#c48cff']
+
+export default {
+  private: {
+    name: '',
+    mode: 'cn',
+    pyBuf: '',
+    candList: [],
+    hideKeyboard: false,
+    stage: 'input',        // input | running | result | about
+    progress: 0,
+    barWidth: 0,
+    rows: [],
+    banner: '',
+    row1: ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
+    row2: ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
+    row3: ['z', 'x', 'c', 'v', 'b', 'n', 'm']
+  },
+
+  onInit() {
+    this._loader = createDictionaryLoader('/common/pinyin/dictionary/')
+  },
+
+  onDestroy() {
+    this._stopTimer()
+    if (this._loader) this._loader.destroy()
+  },
+
+  // ---------- 键盘 ----------
+
+  onKey1(i) { this.inputLetter(this.row1[i]) },
+  onKey2(i) { this.inputLetter(this.row2[i]) },
+  onKey3(i) { this.inputLetter(this.row3[i]) },
+
+  inputLetter(ch) {
+    if (!ch) return
+    if (this.mode === 'cn') {
+      if (this.pyBuf.length >= 20) return
+      this.pyBuf = this.pyBuf + ch
+      this.refreshCandidates()
+    } else {
+      if (this.name.length >= 16) return
+      this.name = this.name + ch.toLowerCase()
+    }
+  },
+
+  onSpace() {
+    if (this.mode === 'cn') {
+      if (this.candList.length > 0) this.pickCand(0)
+    } else if (this.name.length < 16) {
+      this.name = this.name + ' '
+    }
+  },
+
+  onDel() {
+    if (this.mode === 'cn' && this.pyBuf.length > 0) {
+      this.pyBuf = this.pyBuf.slice(0, -1)
+      this.refreshCandidates()
+      return
+    }
+    this.name = this.name.slice(0, -1)
+  },
+
+  onClear() {
+    this.name = ''
+    this.pyBuf = ''
+    this.candList = []
+    if (this._loader) this._loader.release()
+  },
+
+  toggleMode() {
+    this.mode = this.mode === 'cn' ? 'en' : 'cn'
+    this.pyBuf = ''
+    this.candList = []
+    if (this._loader) this._loader.release()
+  },
+
+  toggleKeyboard() {
+    this.hideKeyboard = !this.hideKeyboard
+  },
+
+  refreshCandidates() {
+    const buf = this.pyBuf
+    if (!buf) { this.candList = []; return }
+    if (!this._loader) return
+    this._loader.search(buf, 'cn', (data) => {
+      if (buf !== this.pyBuf) return
+      const list = []
+      const multi = (data && data.multi) || null
+      if (multi) {
+        const words = multi.words || []
+        for (let i = 0; i < words.length && i < 3; i++) {
+          if (words[i] && list.indexOf(words[i]) === -1) list.push(words[i])
+        }
+        if (multi.composed && multi.composed.length >= 2 && list.indexOf(multi.composed) === -1) {
+          list.push(multi.composed)
+        }
+      }
+      const chars = (data && data.chars) || []
+      for (let j = 0; j < chars.length && list.length < 16; j++) {
+        if (chars[j] && list.indexOf(chars[j]) === -1) list.push(chars[j])
+      }
+      this.candList = list
+    })
+  },
+
+  pickCand(idx) {
+    const s = this.candList[idx]
+    if (!s) return
+    if (this.name.length + s.length > 16) return
+    this.name = this.name + s
+    this.pyBuf = ''
+    this.candList = []
+  },
+
+  // ---------- 分析流程 ----------
+
+  onAnalyse() {
+    if (this.stage === 'running') return
+    const nm = (this.name || '').trim()
+    if (!nm) { this.toast('先输入个名字'); return }
+    this.stage = 'running'
+    this.progress = 0
+    this.barWidth = 0
+    this.hideKeyboard = true
+    this.banner = ''
+    this.rows = []
+    this._buzz()
+    this._stopTimer()
+    const t0 = Date.now()
+    // 30ms 刷新（约 33fps）；宽度按真实时间连续增长，5s 匀速跑满，不受定时器漂移影响
+    this._timer = setInterval(() => {
+      const el = Date.now() - t0
+      const ratio = el >= 5000 ? 1 : el / 5000
+      this.progress = Math.round(ratio * 100)
+      this.barWidth = Math.round(ratio * 360)
+      if (el >= 5000) {
+        this._stopTimer()
+        this._finish(nm)
+      }
+    }, 30)
+  },
+
+  _stopTimer() {
+    if (this._timer) { clearInterval(this._timer); this._timer = null }
+  },
+
+  _finish(nm) {
+    const r = analyse(nm)
+    const rows = []
+    for (let i = 0; i < 5; i++) {
+      rows.push({
+        label: LABELS[i],
+        score: r.scores[i],
+        color: COLORS[i],
+        width: Math.round(r.scores[i] * 1.8)
+      })
+    }
+    this.rows = rows
+    this.stage = 'result'
+    if (r.backdoor) {
+      this.banner = r.message
+      this._buzz()
+      this.showDialog(r.message)
+    }
+  },
+
+  // 结果页点输入框 / 点「再分析一次」都回到输入态，保留原名可用 ⌫ 或「清空」改名
+  onShowInput() {
+    if (this.stage === 'running') return
+    this._stopTimer()
+    this.stage = 'input'
+    this.progress = 0
+    this.barWidth = 0
+    this.rows = []
+    this.banner = ''
+    this.pyBuf = ''
+    this.candList = []
+    this.hideKeyboard = false
+  },
+
+  // ---------- 右上角菜单 ----------
+
+  openMenu() {
+    this._stopTimer()
+    this.stage = 'about'
+    this.hideKeyboard = true
+  },
+
+  closeMenu() {
+    this.stage = 'input'
+    this.hideKeyboard = false
+    this.pyBuf = ''
+    this.candList = []
+  },
+
+  // ---------- 提示 / 震动 ----------
+
+  showDialog(msg) {
+    try {
+      prompt.showDialog({
+        title: '分析结果',
+        message: msg,
+        autocancel: true,
+        fail: () => { this.toast(msg) }
+      })
+    } catch (e) {
+      this.toast(msg)
+    }
+  },
+
+  toast(msg) {
+    try { prompt.showToast({ message: msg, duration: 3000 }) } catch (e) {}
+  },
+
+  _buzz() {
+    try { vibrator.vibrate({ mode: 'short' }) } catch (e) {}
+  }
+}
+</script>
+
+<style>
+.page {
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  background-color: #000000;
+}
+
+.header {
+  width: 100%;
+  height: 48px;
+  flex-direction: row;
+  align-items: center;
+  margin-top: 6px;
+  padding: 0 12px;
+}
+
+/* 左右等宽占位，保证标题真正居中 */
+.hd-side {
+  width: 68px;
+  height: 40px;
+}
+
+.hd-center {
+  flex: 1;
+  height: 40px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.hd-right {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 8px;
+}
+
+.title {
+  font-size: 30px;
+  color: #ffffff;
+}
+
+/* 右上角菜单按钮：往内缩，避开圆屏边角裁切 */
+.menu-btn {
+  width: 60px;
+  height: 40px;
+  border-radius: 12px;
+  background-color: #2c2c2e;
+  color: #5ac8fa;
+  font-size: 20px;
+  text-align: center;
+}
+
+.inputcard {
+  width: 392px;
+  height: 60px;
+  margin: 4px 20px 0 20px;
+  padding: 0 18px;
+  border-radius: 16px;
+  background-color: #1c1c1e;
+  flex-direction: row;
+  align-items: center;
+}
+
+.name-text {
+  font-size: 30px;
+  color: #f0f0f0;
+  max-width: 330px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.cursor {
+  font-size: 30px;
+  color: #5ac8fa;
+  margin-left: 4px;
+}
+
+.hint {
+  width: 100%;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+}
+
+.hint-text {
+  font-size: 18px;
+  color: #6a6a70;
+  lines: 1;
+}
+
+.candbar {
+  width: 100%;
+  height: 40px;
+  flex-direction: row;
+  align-items: center;
+  padding: 0 8px;
+}
+
+.pybuf {
+  font-size: 20px;
+  color: #5ac8fa;
+  width: 96px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.cand-scroll {
+  flex: 1;
+  height: 40px;
+  background-color: #1c1c1e;
+  border-radius: 12px;
+}
+
+.cand-row {
+  height: 40px;
+  flex-direction: row;
+  align-items: center;
+  padding: 0 8px;
+}
+
+.cand {
+  font-size: 26px;
+  color: #ffffff;
+  width: 44px;
+  height: 40px;
+  text-align: center;
+  margin-right: 6px;
+}
+
+.btn {
+  width: 392px;
+  height: 50px;
+  margin: 4px 20px 0 20px;
+  border-radius: 16px;
+  background-color: #0a84ff;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn-text {
+  font-size: 26px;
+  color: #ffffff;
+}
+
+.btn-again {
+  margin-top: 14px;
+  margin-bottom: 20px;
+  background-color: #2c2c2e;
+}
+
+/* ---- 进度条 ---- */
+.running {
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 24px;
+}
+
+.run-text {
+  font-size: 24px;
+  color: #d0d0d4;
+  lines: 1;
+  text-overflow: ellipsis;
+  max-width: 380px;
+}
+
+.pb-track {
+  width: 360px;
+  height: 22px;
+  margin-top: 20px;
+  border-radius: 11px;
+  background-color: #2c2c2e;
+  flex-direction: row;
+}
+
+.pb-fill {
+  height: 22px;
+  border-radius: 11px;
+  background-color: #0a84ff;
+}
+
+.pct {
+  font-size: 26px;
+  color: #5ac8fa;
+  margin-top: 14px;
+}
+
+/* ---- 结果 ---- */
+.stage {
+  width: 100%;
+  flex: 1;
+  flex-direction: column;
+}
+
+.score-row {
+  width: 100%;
+  height: 62px;
+  flex-direction: row;
+  align-items: center;
+  padding: 0 20px;
+  border-bottom: 1px solid #161616;
+}
+
+.score-label {
+  font-size: 24px;
+  color: #e8e8ec;
+  width: 136px;
+  lines: 1;
+}
+
+.score-track {
+  width: 180px;
+  height: 16px;
+  border-radius: 8px;
+  background-color: #2c2c2e;
+  flex-direction: row;
+}
+
+.score-fill {
+  height: 16px;
+  border-radius: 8px;
+}
+
+.score-num {
+  font-size: 26px;
+  width: 60px;
+  text-align: right;
+  margin-left: 8px;
+}
+
+.banner {
+  width: 100%;
+  height: 68px;
+  margin-top: 12px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background-color: #3a1c1c;
+}
+
+.banner-text {
+  font-size: 28px;
+  color: #ff6b6b;
+}
+
+/* ---- 自绘键盘 ---- */
+.kb {
+  width: 100%;
+  flex-direction: column;
+  padding: 0 0 4px 0;
+}
+
+.kb-fnrow {
+  width: 100%;
+  height: 34px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+}
+
+.kb-hint {
+  font-size: 18px;
+  color: #5a5a5a;
+}
+
+.kb-scroll {
+  width: 100%;
+  height: 174px;
+}
+
+.kb-inner {
+  width: 620px;
+  height: 174px;
+  flex-direction: column;
+}
+
+.kb-row {
+  width: 620px;
+  height: 58px;
+  flex-direction: row;
+  align-items: center;
+  padding-left: 6px;
+}
+
+.kb-row2 { padding-left: 28px; }
+.kb-row3 { padding-left: 56px; }
+
+.kb-botrow {
+  width: 100%;
+  height: 56px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+}
+
+.key {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background-color: #2c2c2e;
+  color: #ffffff;
+  font-size: 26px;
+  text-align: center;
+  margin: 0 2px;
+}
+
+.key-mode {
+  width: 60px;
+  height: 44px;
+  border-radius: 12px;
+  background-color: #3a3a3c;
+  font-size: 20px;
+}
+
+.key-space {
+  width: 150px;
+  height: 52px;
+  border-radius: 13px;
+  background-color: #3a3a3c;
+  font-size: 21px;
+}
+
+.key-del {
+  width: 66px;
+  height: 52px;
+  border-radius: 13px;
+  background-color: #3a3a3c;
+  font-size: 21px;
+}
+
+.key-clear {
+  width: 68px;
+  height: 52px;
+  border-radius: 13px;
+  background-color: #3a3a3c;
+  font-size: 20px;
+}
+
+.key-hide {
+  width: 50px;
+  height: 44px;
+  border-radius: 12px;
+  background-color: #3a3a3c;
+  font-size: 20px;
+}
+
+/* ---- 右上角菜单：开发者信息 ---- */
+.about {
+  width: 100%;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 20px;
+}
+
+.about-title {
+  font-size: 30px;
+  color: #ffffff;
+  margin-top: 40px;
+  margin-bottom: 30px;
+}
+
+.about-card {
+  width: 100%;
+  border-radius: 16px;
+  background-color: #1c1c1e;
+  padding: 20px 24px;
+  flex-direction: column;
+}
+
+.about-row {
+  font-size: 26px;
+  color: #f0f0f0;
+  height: 56px;
+  lines: 1;
+}
+</style>
